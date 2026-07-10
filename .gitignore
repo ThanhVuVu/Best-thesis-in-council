@@ -242,6 +242,10 @@ ecg_phase1/data/processed/
 ecg_phase1/outputs/
 ecg_thesis/data/processed/
 ecg_thesis/outputs/
+ecg_thesis/reports/eda/examples/
+ecg_thesis/reports/eda/figures/
+ecg_thesis/reports/eda/tables/
+codex_context/smoke_outputs_inspect*/
 *.npz
 *.pt
 *.pth
