@@ -216,6 +216,7 @@ kaggle.json
 wandb/
 ecg_thesis/wandb/
 ecg_phase1/wandb/
+codex_context/
 
 # Ruff stuff:
 .ruff_cache/
