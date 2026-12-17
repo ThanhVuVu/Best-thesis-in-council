@@ -1,0 +1,435 @@
+id: phase6_hybrid_mkmmd_mcc_fcba_rr_nsv
+canonical_notebook: ecg_thesis/notebooks/fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_all_domains_kaggle.ipynb
+purpose: >
+  Canonical agent-readable specification for the Phase 6 FCBA late-fusion
+  RR + NSV Hybrid MK-MMD + MCC Kaggle launcher and thesis-defense slide notes.
+
+task:
+  type: unsupervised_domain_adaptation
+  application: beat_level_ecg_arrhythmia_classification
+  label_set: ["N", "S", "V"]
+  source_domains:
+    - DS1
+    - MIT-BIH
+  target_domains:
+    - DS2
+    - INCART
+    - SVDB
+  target_labels_used_during_adaptation: false
+  target_labels_used_for_final_evaluation: true
+
+pipeline:
+  phase: 6
+  public_name: FCBA late-fusion RR + NSV + Hybrid MK-MMD + MCC
+  architecture: FCBA late-fusion RR
+  method: Hybrid MK-MMD + MCC
+  role: canonical_kaggle_launcher
+  notebook_is_source_of_truth_for_launch_order: true
+  configs_and_scripts_are_source_of_truth_for_behavior: true
+
+scenarios:
+  - name: ds1_ds2
+    config: configs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_ds1_ds2.yaml
+    checkpoint_prefix: daeac_fcba_rr_nsv_hybrid_mkmmd_mcc_ds1_ds2
+  - name: ds1_incart
+    config: configs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_ds1_incart.yaml
+    checkpoint_prefix: daeac_fcba_rr_nsv_hybrid_mkmmd_mcc_ds1_incart
+  - name: ds1_svdb
+    config: configs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_ds1_svdb.yaml
+    checkpoint_prefix: daeac_fcba_rr_nsv_hybrid_mkmmd_mcc_ds1_svdb
+  - name: mitbih_incart
+    config: configs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_mitbih_incart.yaml
+    checkpoint_prefix: daeac_fcba_rr_nsv_hybrid_mkmmd_mcc_mitbih_incart
+  - name: mitbih_svdb
+    config: configs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_mitbih_svdb.yaml
+    checkpoint_prefix: daeac_fcba_rr_nsv_hybrid_mkmmd_mcc_mitbih_svdb
+
+notebook_steps:
+  - clone_repo_and_install_dependencies
+  - copy_nsv_rr_bundle
+  - copy_required_pretrain_checkpoints
+  - validate_all_configs
+  - run_hybrid_mkmmd_mcc_adaptation_and_target_eval
+  - package_outputs
+
+configs:
+  hybrid_family: configs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_*.yaml
+  representative_config: configs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_mitbih_incart.yaml
+  base_architecture_config: configs/phase6_daeac_fcba_latefusion_rr_nsv.yaml
+  representative_extends: configs/phase6_daeac_fcba_latefusion_rr_nsv_daeac_mitbih_incart.yaml
+
+scripts:
+  validate: scripts/phase6_daeac_paper/00_validate_data.py
+  adapt: scripts/phase6_daeac_paper/02_adapt_uda.py
+  eval: scripts/phase6_daeac_paper/03_eval.py
+  repo_health_check: scripts/check_repo.py
+
+data:
+  bundle_name: phase6_daeac_record_splits_nsv
+  processed_root: data/processed/phase6_daeac_record_splits_nsv
+  input_key: auto
+  label_key: y
+  class_names: ["N", "S", "V"]
+  num_classes: 3
+  rr_mode: real
+  rr_features_key: rr_features
+  return_rr_features: true
+  morphology_only: true
+  source_usage: disjoint_record_fit_validation
+  runtime_target_split: prebuilt_train_val_test_npz
+  inherited_target_protocol_metadata:
+    target_protocol: first5_adapt_full_test
+    target_split_seconds: 300.0
+    used_by_notebook_to_create_splits: false
+    note: >
+      This value is inherited from the base config. The canonical notebook does
+      not create a first-5-minute split; it consumes prebuilt train/val/test NPZ
+      files from phase6_daeac_record_splits_nsv.
+  default_paths:
+    source_train: data/processed/phase6_daeac_record_splits_nsv/ds1_train.npz
+    source_eval: data/processed/phase6_daeac_record_splits_nsv/ds1_val.npz
+    target_unlabeled: data/processed/phase6_daeac_record_splits_nsv/ds2_train.npz
+    target_val: data/processed/phase6_daeac_record_splits_nsv/ds2_val.npz
+    target_test: data/processed/phase6_daeac_record_splits_nsv/ds2_test.npz
+  external_targets:
+    incart: data/processed/phase6_daeac_record_splits_nsv/incart_test.npz
+    svdb: data/processed/phase6_daeac_record_splits_nsv/svdb_test.npz
+  target_unlabeled_dataset: DAEACTargetUnlabeledDataset
+  target_unlabeled_returns_labels: false
+
+model:
+  num_classes: 3
+  input_channels: 1
+  input_rows: 1
+  initial_channels: 4
+  dilations: [1, 6, 12, 18]
+  feature_dim: 256
+  attention: fcba
+  fcba:
+    frequency_modes: 4
+    spatial_kernel_size: 7
+  late_fusion:
+    enabled: true
+    rr_dim: 7
+    fc1_dim: 128
+    fc2_dim: 64
+  dropout: 0.0
+
+adaptation:
+  init_checkpoint_required: true
+  epochs: 50
+  source_batch_size: 256
+  target_batch_size: 256
+  optimizer:
+    type: torch.optim.Adam
+    lr: 0.005
+    weight_decay: 0.0001
+  scheduler:
+    type: torch.optim.lr_scheduler.StepLR
+    step_size: 200
+    gamma: 0.99
+    step_granularity: optimizer_step
+    call_order: optimizer.step then scheduler.step
+  lr: 0.005
+  weight_decay: 0.0001
+  lr_decay_gamma: 0.99
+  lr_decay_every_steps: 200
+  use_class_weights: true
+  pseudo_thresholds:
+    N: 0.999
+    S: 0.99
+    V: 0.99
+  losses:
+    daeac_base:
+      formula: L_cls + lambda_align * L_align + lambda_sep * L_sep + lambda_comp * L_comp
+      source_classification:
+        symbol: L_cls
+        description: supervised classification loss on labeled source beats
+      center_alignment:
+        symbol: L_align
+        description: aligns source and pseudo-labeled target class centers
+        weight_name: beta1
+        weight_value: 0.1
+      center_separation:
+        symbol: L_sep
+        description: separates mixed class centers by the configured margin
+        weight_name: beta2
+        weight_value: 0.1
+      feature_compaction:
+        symbol: L_comp
+        description: compacts source and accepted pseudo-target features around mixed centers
+        weight_name: beta2
+        weight_value: 0.1
+      target_supervision: pseudo_labels_only
+      target_ground_truth_labels_used: false
+    source_classification: weighted_ce
+    total_formula: L_daeac_base + lambda_mmd * L_MKMMD + mu_mcc * L_MCC
+    mkmmd:
+      enabled: true
+      lambda_mmd: 0.05
+      estimator: linear_quad
+      kernel_num: 33
+      kernel_mul: 1.41421356237
+      gamma_mode: fixed_median_subset
+      gamma_sample_size: 4096
+      gamma_min: 1.0e-6
+      beta: qp
+      beta_update_interval: 1
+      qp_epsilon: 0.001
+      qp_momentum: 0.9
+      qp_positivity_floor: 1.0e-8
+      layers:
+        gap_embed: 0.5
+        late_fusion_hidden: 1.0
+    mcc:
+      enabled: true
+      mu: 0.05
+      temperature: 2.5
+
+validation:
+  method: ericsson_v_measure
+  monitoring_protocol: ericsson_v_measure_source_val_plus_target_val_logits
+  checkpoint_policy: maximum_ericsson_v_measure_source_val_plus_target_val_logits
+  beta: 1.0
+  min_epochs: 20
+  patience: 10
+  min_delta: 0.0001
+  no_target_label_leakage: true
+
+evaluation:
+  script: scripts/phase6_daeac_paper/03_eval.py
+  notebook_dataset_arg: target
+  batch_size: 256
+  final_target_labels_required: true
+  reported_metrics:
+    - accuracy
+    - macro_f1
+    - per_class_f1_N
+    - per_class_f1_S
+    - per_class_f1_V
+    - confusion_matrix
+
+outputs:
+  summary_csv: outputs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_all_domains_summary.csv
+  metrics_artifacts:
+    - metrics/daeac_uda_train_summary.json
+    - "*_adapt_history.csv"
+    - "*_target_test_metrics.json"
+    - "*_target_test_confusion_matrix.csv"
+    - "*_target_test_predictions.csv"
+  checkpoint_artifacts:
+    - "*_best.pt"
+    - "*_latest.pt"
+    - "*_best_v_measure_assignments.npz"
+    - "*_latest_v_measure_assignments.npz"
+  packaged_outputs: kaggle_working_zip
+
+implementation_details:
+  notebook_cells:
+    - index: 0
+      type: markdown
+      action: declares Phase 6 Hybrid MK-MMD + MCC FCBA RR Late-Fusion NSV all-domain launcher
+    - index: 1
+      type: code
+      action: imports runtime modules, sets PYTHONUNBUFFERED, defines REPO_URL, BRANCH, SCENARIOS, WORK, REPO, and ECG
+    - index: 3
+      type: code
+      action: clone repo if missing, cd into ecg_thesis, install requirements, run scripts/check_repo.py
+    - index: 5
+      type: code
+      action: copy and validate NSV RR bundle from exactly one Kaggle input manifest directory
+    - index: 7
+      type: code
+      action: copy exactly one DS1-source and one MITBIH-source pretrained checkpoint into expected output checkpoint paths
+    - index: 9
+      type: code
+      action: run scripts/phase6_daeac_paper/00_validate_data.py for every scenario config
+    - index: 11
+      type: code
+      action: run adaptation, read train summary, evaluate best checkpoint on target test, build all-domain summary dataframe
+    - index: 13
+      type: code
+      action: zip all scenario output folders and all-domain summary CSV into Kaggle working output
+  kaggle_input_contract:
+    manifest_glob: /kaggle/input/**/record_split_manifest.json
+    expected_manifest_parent_count: 1
+    destination: data/processed/phase6_daeac_record_splits_nsv
+    required_npz:
+      - ds1_train.npz
+      - ds1_val.npz
+      - mitbih_train.npz
+      - mitbih_val.npz
+      - ds2_train.npz
+      - ds2_val.npz
+      - ds2_test.npz
+      - incart_train.npz
+      - incart_val.npz
+      - incart_test.npz
+      - svdb_train.npz
+      - svdb_val.npz
+      - svdb_test.npz
+    npz_assertions:
+      class_names_exact: ["N", "S", "V"]
+      rr_features_required: true
+      rr_features_shape: [len_x, 7]
+    checkpoints:
+      - filename: daeac_fcba_rr_nsv_sqrtw_base_best.pt
+        destination: outputs/phase6_daeac_fcba_latefusion_rr_nsv_sqrtw/checkpoints/daeac_fcba_rr_nsv_sqrtw_base_best.pt
+        used_by: [ds1_ds2, ds1_incart, ds1_svdb]
+      - filename: daeac_fcba_rr_nsv_mitbih_sqrtw_base_best.pt
+        destination: outputs/phase6_daeac_fcba_latefusion_rr_nsv_mitbih_sqrtw/checkpoints/daeac_fcba_rr_nsv_mitbih_sqrtw_base_best.pt
+        used_by: [mitbih_incart, mitbih_svdb]
+  resolved_scenarios:
+    ds1_ds2:
+      source_train: data/processed/phase6_daeac_record_splits_nsv/ds1_train.npz
+      source_eval: data/processed/phase6_daeac_record_splits_nsv/ds1_val.npz
+      target_unlabeled: data/processed/phase6_daeac_record_splits_nsv/ds2_train.npz
+      target_val: data/processed/phase6_daeac_record_splits_nsv/ds2_val.npz
+      target_test: data/processed/phase6_daeac_record_splits_nsv/ds2_test.npz
+      init_checkpoint: outputs/phase6_daeac_fcba_latefusion_rr_nsv_sqrtw/checkpoints/daeac_fcba_rr_nsv_sqrtw_base_best.pt
+      output_dir: outputs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_ds1_ds2
+    ds1_incart:
+      source_train: data/processed/phase6_daeac_record_splits_nsv/ds1_train.npz
+      source_eval: data/processed/phase6_daeac_record_splits_nsv/ds1_val.npz
+      target_unlabeled: data/processed/phase6_daeac_record_splits_nsv/incart_train.npz
+      target_val: data/processed/phase6_daeac_record_splits_nsv/incart_val.npz
+      target_test: data/processed/phase6_daeac_record_splits_nsv/incart_test.npz
+      init_checkpoint: outputs/phase6_daeac_fcba_latefusion_rr_nsv_sqrtw/checkpoints/daeac_fcba_rr_nsv_sqrtw_base_best.pt
+      output_dir: outputs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_ds1_incart
+    ds1_svdb:
+      source_train: data/processed/phase6_daeac_record_splits_nsv/ds1_train.npz
+      source_eval: data/processed/phase6_daeac_record_splits_nsv/ds1_val.npz
+      target_unlabeled: data/processed/phase6_daeac_record_splits_nsv/svdb_train.npz
+      target_val: data/processed/phase6_daeac_record_splits_nsv/svdb_val.npz
+      target_test: data/processed/phase6_daeac_record_splits_nsv/svdb_test.npz
+      init_checkpoint: outputs/phase6_daeac_fcba_latefusion_rr_nsv_sqrtw/checkpoints/daeac_fcba_rr_nsv_sqrtw_base_best.pt
+      output_dir: outputs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_ds1_svdb
+    mitbih_incart:
+      source_train: data/processed/phase6_daeac_record_splits_nsv/mitbih_train.npz
+      source_eval: data/processed/phase6_daeac_record_splits_nsv/mitbih_val.npz
+      target_unlabeled: data/processed/phase6_daeac_record_splits_nsv/incart_train.npz
+      target_val: data/processed/phase6_daeac_record_splits_nsv/incart_val.npz
+      target_test: data/processed/phase6_daeac_record_splits_nsv/incart_test.npz
+      init_checkpoint: outputs/phase6_daeac_fcba_latefusion_rr_nsv_mitbih_sqrtw/checkpoints/daeac_fcba_rr_nsv_mitbih_sqrtw_base_best.pt
+      output_dir: outputs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_mitbih_incart
+    mitbih_svdb:
+      source_train: data/processed/phase6_daeac_record_splits_nsv/mitbih_train.npz
+      source_eval: data/processed/phase6_daeac_record_splits_nsv/mitbih_val.npz
+      target_unlabeled: data/processed/phase6_daeac_record_splits_nsv/svdb_train.npz
+      target_val: data/processed/phase6_daeac_record_splits_nsv/svdb_val.npz
+      target_test: data/processed/phase6_daeac_record_splits_nsv/svdb_test.npz
+      init_checkpoint: outputs/phase6_daeac_fcba_latefusion_rr_nsv_mitbih_sqrtw/checkpoints/daeac_fcba_rr_nsv_mitbih_sqrtw_base_best.pt
+      output_dir: outputs/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_mitbih_svdb
+  adaptation_runtime:
+    datasets_constructed_by_02_adapt_uda:
+      source_ds:
+        class: DAEACDataset
+        path_key: data.source_train
+        labels_visible: true
+      source_val_ds:
+        class: DAEACDataset
+        path_key: data.source_eval
+        labels_visible: true
+      target_ds:
+        class: DAEACTargetUnlabeledDataset
+        path_key: data.target_unlabeled
+        labels_visible: false
+      target_val_ds:
+        class: DAEACTargetUnlabeledDataset
+        path_key: data.target_val
+        labels_visible: false
+    loaders_inside_adapt_daeac:
+      source_loader: {shuffle: true, batch_size: adaptation.source_batch_size}
+      target_inference_loader: {shuffle: false, batch_size: adaptation.target_batch_size}
+      source_val_loader: {shuffle: false, batch_size: adaptation.source_batch_size}
+      target_val_loader: {shuffle: false, batch_size: adaptation.target_batch_size}
+    pseudo_snapshot_lifecycle:
+      before_epoch_1:
+        - load adaptation.init_checkpoint
+        - copy model.classifier to aux_classifier
+        - build pseudo-labeled target dataset from full target_unlabeled pass
+        - accept pseudo labels with thresholds N=0.999, S=0.99, V=0.99
+        - compute source centers and pseudo-target centers
+        - refresh mixed centers
+        - prepare Hybrid MK-MMD state when enabled
+      per_epoch:
+        - train over frozen pseudo-labeled target loader
+        - cycle source batches as needed
+        - use separate unlabeled target batches for Hybrid MK-MMD and MCC
+        - commit source, target, and mixed center memory after each optimizer step
+        - evaluate Ericsson V-Measure and save latest/best checkpoints
+      epoch_boundary:
+        - copy current classifier to aux_classifier
+        - refresh complete target pseudo-label snapshot if another epoch remains
+        - retain previous valid snapshot if refresh produces no accepted target samples
+    batch_loss_computation:
+      daeac_center_batch:
+        source_inputs: [x_s, rr_s, y_s]
+        pseudo_target_inputs: [x_t, rr_t, selected_pseudo_t]
+        losses: [loss_cls, loss_align, loss_sep, loss_comp]
+      hybrid_batch:
+        unlabeled_target_inputs: [x_u, rr_u]
+        losses: [loss_mmd, loss_mcc]
+      total_loss_formula_from_code: >
+        loss_cls + dynamic_state.lambda_align * loss_align +
+        dynamic_state.lambda_sep * loss_sep +
+        dynamic_state.lambda_comp * loss_comp +
+        adaptation.lambda_mmd * loss_mmd + adaptation.mcc.mu * loss_mcc
+    optimizer_scheduler_from_code:
+      optimizer: torch.optim.Adam(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
+      scheduler: torch.optim.lr_scheduler.StepLR(optimizer, step_size=cfg["lr_decay_every_steps"], gamma=cfg["lr_decay_gamma"])
+      scheduler_step_location: after every optimizer.step inside the batch loop
+      not_epoch_level_scheduler: true
+  output_contract:
+    train_summary_json: outputs/<scenario_output_dir>/metrics/daeac_uda_train_summary.json
+    history_csv: outputs/<scenario_output_dir>/logs/<checkpoint_prefix>_adapt_history.csv
+    best_checkpoint: outputs/<scenario_output_dir>/checkpoints/<checkpoint_prefix>_best.pt
+    latest_checkpoint: outputs/<scenario_output_dir>/checkpoints/<checkpoint_prefix>_latest.pt
+    best_v_measure_assignments: outputs/<scenario_output_dir>/checkpoints/<checkpoint_prefix>_best_v_measure_assignments.npz
+    latest_v_measure_assignments: outputs/<scenario_output_dir>/checkpoints/<checkpoint_prefix>_latest_v_measure_assignments.npz
+    target_metrics_json: outputs/<scenario_output_dir>/metrics/<checkpoint_prefix>_best_target_test_metrics.json
+    target_confusion_matrix_csv: outputs/<scenario_output_dir>/metrics/<checkpoint_prefix>_best_target_test_confusion_matrix.csv
+    target_predictions_csv: outputs/<scenario_output_dir>/predictions/<checkpoint_prefix>_best_target_test_predictions.csv
+    all_domain_summary_columns:
+      - scenario
+      - best_epoch
+      - best_v_measure
+      - target_accuracy
+      - target_macro_f1
+      - N_f1
+      - S_f1
+      - V_f1
+      - best_checkpoint
+      - metrics_path
+      - confusion_matrix_path
+    packaged_zip: /kaggle/working/phase6_daeac_fcba_latefusion_rr_nsv_hybrid_mkmmd_mcc_all_domains_outputs.zip
+
+slide_sections:
+  - problem_overview
+  - why_this_problem
+  - research_gap
+  - contributions
+  - domain_shift_evidence
+  - eda_and_preprocessing
+  - architecture
+  - uda_method_and_losses
+  - validation_protocol
+  - train_test_protocol
+  - baselines_and_ablations
+  - results
+  - error_analysis
+  - limitations
+
+agent_rules:
+  - Never claim target labels are used during adaptation.
+  - Never treat smoke outputs as final thesis results.
+  - Do not rewrite notebook logic into docs; cite scripts/configs/src as source of truth.
+  - Keep this NSV pipeline distinct from paper-faithful or pipeline-1 DAEAC.
+  - Use the label set N/S/V, not N/S/V/F.
+  - Preserve exact config and script paths when generating derivative docs or slides.
+
+known_non_goals:
+  - This spec is not a full training runner.
+  - This spec is not a result table unless final metrics are supplied.
+  - This spec is not a replacement for configs, scripts, or source code.
+  - This spec does not include generated outputs, checkpoints, or local context files.

@@ -5,6 +5,15 @@ This folder keeps human-facing project notes. Generated reports stay in
 
 ## Core Context
 
+- `phase6_hybrid_mkmmd_mcc_thesis_notes.md` - thesis-slide and
+  human-readable summary for the canonical Phase 6 FCBA late-fusion RR + NSV
+  Hybrid MK-MMD + MCC notebook.
+- `phase6_hybrid_mkmmd_mcc_ablation_summary.md` - compact delta-based summary
+  for the CBAM, SE, MCC-only, MK-MMD-only, and no-RR ablations around the
+  canonical Phase 6 hybrid run.
+- `agent_specs/phase6_hybrid_mkmmd_mcc_pipeline.yaml` - machine-readable
+  agent specification for the same canonical notebook, including configs,
+  scripts, protocol, losses, and output artifacts.
 - `scientific_repo_order.md` - canonical reading, execution, and reporting
   order; use this first when deciding what result is accepted vs pending.
 - `project_context_handoff.md` - compact project state, key decisions, and
